@@ -1,0 +1,69 @@
+project_name: "Ask TAGO - Assistant Juridique, Fiscal et Douanier du Niger"
+version: "0.3.0"
+
+paths:
+  raw_dir: "data/raw"
+  normalized_dir: "data/normalized"
+  chunks_dir: "data/chunks"
+  index_dir: "data/index"
+  eval_dir: "data/eval"
+  tec_db_path: "data/index/tec_sh2022.sqlite"
+
+domains:
+  "01_Droit_Affaires_et_Societes":
+    code: "droit_affaires_societes"
+    default_jurisdiction: "OHADA"
+    description: "Actes uniformes OHADA, sociétés commerciales, comptabilité SYSCOHADA, concurrence et tribunaux de commerce"
+  "02_Fiscalite_Active_2026":
+    code: "fiscalite_niger"
+    default_jurisdiction: "Niger"
+    description: "CGI 2026, LFI 2026 et 1re rectification, Charte du contribuable vérifié 2026, contentieux fiscal"
+  "03_Douanes_et_Commerce_Regional":
+    code: "douanes_uemoa"
+    default_jurisdiction: "UEMOA"
+    description: "Code des Douanes National 2018, Code des Douanes UEMOA, TEC SH2022, AUCTMR et libre circulation"
+  "04_Investissements_et_Obligations_Complementaires":
+    code: "investissements_obligations"
+    default_jurisdiction: "Niger"
+    description: "Code des investissements 2014-2019, PPP, marchés publics et Code du Travail"
+
+extraction:
+  ocr_dpi: 300
+  ocr_lang: "fra"
+  min_chars_per_page_native: 80
+  tabular_filename_patterns:
+    - "TEC"
+    - "Tarif Extérieur Commun"
+  ocr_filename_markers:
+    - "[OCR]"
+  cmap_corruption_threshold: 0.25
+
+cleaning:
+  unicode_form: "NFC"
+  fix_hyphenation: true
+  strip_page_numbers: true
+  normalize_whitespace: true
+  repair_ocr_mixed_case: true
+
+retrieval:
+  # Sur CPU portable : intfloat/multilingual-e5-base (rapide, 768 dim).
+  # Sur GPU : intfloat/multilingual-e5-large ou BAAI/bge-m3 (1024 dim).
+  embedding_model: "intfloat/multilingual-e5-base"
+  reranker_model: "BAAI/bge-reranker-v2-m3"
+  qdrant_collection: "ask_tago_legal_v1"
+  bm25_top_k: 40
+  dense_top_k: 40
+  rrf_k: 60
+  rrf_top_k: 20
+  final_top_k: 8
+  batch_size: 32
+
+agent:
+  # Providers supportés : "ollama" (local), "gemini" (GEMINI_API_KEY), "openai" (OPENAI_API_KEY), "mock"
+  llm_provider: "ollama"
+  llm_model: "qwen2.5:7b"
+  ollama_base_url: "http://localhost:11434"
+  temperature: 0.1
+  max_retries: 1
+  min_rerank_score: 0.15
+  top_k_context: 6

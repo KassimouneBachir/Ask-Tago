@@ -1,0 +1,116 @@
+\documentclass[border=6pt]{standalone}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{backgrounds,calc}
+
+% Colorblind-safe IEEE palette
+\definecolor{cHit}{HTML}{1B365D}
+\definecolor{cRec}{HTML}{1F8A70}
+\definecolor{cMRR}{HTML}{D9822B}
+\definecolor{cNDCG}{HTML}{4A90B8}
+\definecolor{cTax}{HTML}{FDF2F0}
+\definecolor{cTaxLine}{HTML}{C0392B}
+\definecolor{cAgentBand}{HTML}{EEF6F3}
+
+\begin{document}
+\begin{tikzpicture}
+\begin{axis}[
+    width=14.6cm,
+    height=6.2cm,
+    ymin=0.52, ymax=1.07,
+    xmin=0.55, xmax=6.45,
+    xtick={1,2,3,4,5,6},
+    xticklabels={
+        {\shortstack{SOTA 1\\Dense E5 seul}},
+        {\shortstack{SOTA 2\\Fixed 512/64\\(BM25)}},
+        {\shortstack{Ask TAGO\\BM25 hi\'er.}},
+        {\shortstack{Ask TAGO\\Hybride RRF}},
+        {\shortstack{Ask TAGO\\RRF + Cohere}},
+        {\shortstack{Ask TAGO\\Agent (Full)}}
+    },
+    xticklabel style={font=\scriptsize\sffamily, align=center},
+    ytick={0.55,0.60,0.65,0.70,0.75,0.80,0.85,0.90,0.95,1.00},
+    yticklabel style={font=\scriptsize\sffamily, /pgf/number format/fixed, /pgf/number format/precision=2},
+    ylabel={Metric Score ($N_{\mathrm{in}}=85$)},
+    ylabel style={font=\footnotesize\sffamily\bfseries},
+    ymajorgrids=true,
+    grid style={dashed, gray!30},
+    axis line style={gray!70},
+    tick style={gray!70},
+    legend style={
+        at={(0.5,1.04)},
+        anchor=south,
+        legend columns=4,
+        draw=none,
+        fill=none,
+        font=\footnotesize\sffamily,
+        /tikz/every even column/.append style={column sep=12pt}
+    },
+    clip=false,
+]
+
+% Subtle highlight: RRF fusion tax -> Cohere recovery
+\fill[cTax] (axis cs:3.62,0.52) rectangle (axis cs:5.38,1.06);
+\draw[cTaxLine!45, dashed, thin] (axis cs:3.62,0.52) -- (axis cs:3.62,1.06);
+\draw[cTaxLine!45, dashed, thin] (axis cs:5.38,0.52) -- (axis cs:5.38,1.06);
+\node[font=\tiny\sffamily\bfseries, text=cTaxLine, anchor=north] at (axis cs:4.50,1.052)
+    {Fusion tax $\rightarrow$ Cohere repair ($p=0.0165$)};
+
+% Subtle highlight: Full agentic stack
+\fill[cAgentBand] (axis cs:5.52,0.52) rectangle (axis cs:6.42,1.06);
+\draw[cRec!60, dashed, thin] (axis cs:5.52,0.52) -- (axis cs:5.52,1.06);
+\node[font=\tiny\sffamily\bfseries, text=cRec!90!black, anchor=north] at (axis cs:5.97,1.052)
+    {Full Agent};
+
+% Recall@5
+\addplot[color=cRec, thick, mark=square*, mark size=2.3pt] coordinates {
+    (1,0.812) (2,0.918) (3,0.894) (4,0.871) (5,0.906) (6,0.965)
+};
+\addlegendentry{Recall@5}
+
+% MRR@5
+\addplot[color=cMRR, thick, mark=triangle*, mark size=2.8pt] coordinates {
+    (1,0.679) (2,0.819) (3,0.834) (4,0.805) (5,0.875) (6,0.939)
+};
+\addlegendentry{MRR@5}
+
+% nDCG@5
+\addplot[color=cNDCG, thick, dashed, mark=diamond*, mark size=2.5pt] coordinates {
+    (1,0.708) (2,0.838) (3,0.838) (4,0.807) (5,0.871) (6,0.927)
+};
+\addlegendentry{nDCG@5}
+
+% Hit@1 (emphasized)
+\addplot[color=cHit, very thick, mark=*, mark size=2.6pt] coordinates {
+    (1,0.612) (2,0.765) (3,0.788) (4,0.776) (5,0.847) (6,0.918)
+};
+\addlegendentry{Hit@1}
+
+% Selective value labels (carefully spaced, zero overlap)
+\node[font=\tiny\sffamily\bfseries, text=cHit, below=3pt] at (axis cs:1,0.612) {0.612};
+\node[font=\tiny\sffamily\bfseries, text=cHit, below=3pt] at (axis cs:2,0.765) {0.765};
+\node[font=\tiny\sffamily\bfseries, text=cHit, below=3pt] at (axis cs:3,0.788) {0.788};
+\node[font=\tiny\sffamily\bfseries, text=cHit, below=3pt] at (axis cs:4,0.776) {0.776};
+\node[font=\tiny\sffamily\bfseries, text=cHit, below=3pt] at (axis cs:5,0.847) {0.847};
+\node[font=\tiny\sffamily\bfseries, text=cHit, below=3pt] at (axis cs:6,0.918) {0.918};
+
+\node[font=\tiny\sffamily, text=cRec!85!black, above=3pt] at (axis cs:1,0.812) {0.812};
+\node[font=\tiny\sffamily, text=cRec!85!black, above=3pt] at (axis cs:2,0.918) {0.918};
+\node[font=\tiny\sffamily, text=cRec!85!black, above=3pt] at (axis cs:3,0.894) {0.894};
+\node[font=\tiny\sffamily, text=cRec!85!black, above=3pt] at (axis cs:4,0.871) {0.871};
+\node[font=\tiny\sffamily, text=cRec!85!black, above=3pt] at (axis cs:5,0.906) {0.906};
+\node[font=\tiny\sffamily\bfseries, text=cRec!85!black, above=3pt] at (axis cs:6,0.965) {0.965};
+
+% Significance bracket SOTA1 vs Agent (Hit@1)
+\draw[cHit!75, thin] (axis cs:1,0.565) -- (axis cs:1,0.553) -- (axis cs:6,0.553) -- (axis cs:6,0.565);
+\node[font=\tiny\sffamily\bfseries, fill=white, inner sep=1.5pt, text=cHit] at (axis cs:3.5,0.553)
+    {$+30.6$\,pts Hit@1 (McNemar $p=2.56\times 10^{-6}$, Wilcoxon $p=1.76\times 10^{-6}$)};
+
+\end{axis}
+\end{tikzpicture}
+\end{document}

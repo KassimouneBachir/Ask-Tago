@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+
+# Environnement & secrets
+.env
+
+# Données volumineuses et artefacts générés
+data/raw/**
+!data/raw/.gitkeep
+data/normalized/**
+!data/normalized/.gitkeep
+data/chunks/**
+!data/chunks/.gitkeep
+data/index/**
+!data/index/.gitkeep
+data/eval/ablation_report.json
+data/eval/ieee_ablation_table.tex
+*.log
+
+# VS Code / OS
+.DS_Store
+Thumbs.db

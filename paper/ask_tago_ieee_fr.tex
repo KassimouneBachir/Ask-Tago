@@ -1,0 +1,294 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\renewcommand{\arraystretch}{1.12}
+
+\begin{document}
+
+\title{Ask TAGO : Architecture RAG Agentique Orient\'ee Fiabilit\'e pour l'Assistance en Droit des Affaires, Droit des Soci\'et\'es, Fiscalit\'e et Douanes au Niger}
+
+\author{
+\IEEEauthorblockN{Kassimoune T. G. M. Bachir}
+\IEEEauthorblockA{D\'epartement d'Informatique, Facult\'e des Sciences et Techniques (FST)\\
+Universit\'e Cadi Ayyad, Marrakech, Maroc\\
+3\textsuperscript{e} ann\'ee Ing\'enierie en R\'eseaux Informatiques et Syst\`emes d'Information (IRSI)}
+}
+
+\maketitle
+
+\begin{abstract}
+Exercer une activit\'e formelle au Niger impose de consulter simultan\'ement trois corpus distincts : les Actes uniformes de l'OHADA, le Code G\'en\'eral des Imp\^ots (CGI) actualis\'e chaque ann\'ee par les lois de finances et le droit douanier UEMOA/CEDEAO. Ces textes se pr\'esentent sous forme de PDF h\'et\'erog\`enes, de documents num\'eris\'es, de tables de polices alt\'er\'ees, de fichiers Word anciens et de tableaux tarifaires denses. Un pipeline RAG lin\'eaire y expose rapidement plusieurs fragilit\'es : articles s\'epar\'es de leurs exceptions, cohabitation de versions abrog\'ees et actives, d\'egradation li\'ee \`a la fusion lexicale-s\'emantique, lignes tarifaires omises sans alerte et citations invent\'ees. L'architecture \textbf{Ask TAGO} r\'epond \`a ces difficult\'es par un graphe d'\'etats LangGraph \`a six n\oe uds. \`A l'ingestion, un routeur ETL \`a quatre branches normalise 29 textes officiels actifs, tandis qu'un parseur fond\'e sur les coordonn\'ees spatiales extrait 6\,194 lignes \`a 10 chiffres du TEC SH2022 (482 pages). Les 28 textes r\'edactionnels sont d\'ecoup\'es selon leur hi\'erarchie statutaire (6\,928 chunks), index\'es dans BM25 et Qdrant (\texttt{multilingual-e5-base}), fusionn\'es par RRF puis r\'eordonnanc\'es par \texttt{Cohere rerank-v3.5}. Le TEC SH2022 demeure isol\'e dans SQLite+FTS5 (\texttt{TECTariffTool}), compl\'et\'e par un module de calcul Python (\texttt{Symbolic\_Calc}), des r\`egles de primaut\'e normative, un m\'ecanisme d'abstention et une v\'erification des citations. Sur le benchmark \emph{Golden Niger} de 100 questions ($N_{\mathrm{in}}=85$ couvrant les 29 textes, $N_{\mathrm{OOS}}=15$ hors-p\'erim\`etre), le syst\`eme atteint 0,918 en Hit@1, 0,965 en Recall@5, 0,939 en MRR@5, 0,927 en nDCG@5, 14/15 abstentions (0,933) et 0,977 de pr\'ecision sur les balises de citation. Il d\'epasse nettement la recherche dense simple (+30,6 points en Hit@1 ; McNemar $p=2{,}56\times 10^{-6}$, Wilcoxon $p=1{,}76\times 10^{-6}$). Les ablations mettent en \'evidence une baisse apr\`es fusion RRF que le reranking corrige (MRR@5 $0{,}805 \rightarrow 0{,}875$, $p=0{,}0165$). En revanche, aucun \'ecart statistiquement significatif ne s\'epare le d\'ecoupage hi\'erarchique seul du fen\^etrage fixe en BM25 pur ($p=0{,}7744$), ce qui montre que le gain repose surtout sur l'association entre routage, reranking et outils d\'eterministes.
+\end{abstract}
+
+\begin{IEEEkeywords}
+RAG Agentique, LangGraph, Question-R\'eponse Juridique, Recherche Hybride, Reranking, Taxe de Fusion, Outils Neuro-Symboliques, R\'eduction des Hallucinations, OHADA, Fiscalit\'e et Douanes au Niger.
+\end{IEEEkeywords}
+
+\section{Introduction}
+L'exercice d'une activit\'e \'economique au Niger mobilise trois ensembles normatifs qui s'appliquent conjointement. Les r\`egles relatives aux soci\'et\'es commerciales, au registre du commerce, \`a la comptabilit\'e SYSCOHADA, aux s\^uret\'es et au recouvrement rel\`event des Actes uniformes de l'OHADA. La fiscalit\'e d\'epend du Code G\'en\'eral des Imp\^ots (CGI), modifi\'e chaque ann\'ee par les lois de finances, ainsi que des guides de proc\'edure publi\'es par la Direction G\'en\'erale des Imp\^ots (DGI). Les op\'erations d'import-export ob\'eissent enfin au Code des Douanes national, au Code des Douanes de l'UEMOA et au Tarif Ext\'erieur Commun (TEC SH2022). Une d\'emarche courante, telle que la constitution d'une SARL suivie de l'importation d'\'equipements, traverse simultan\'ement ces trois niveaux.
+
+Face \`a ce contexte, les mod\`eles de langage g\'en\'eralistes restent peu fiables. Les ordonnances fiscales r\'ecentes leur \'echappent, les dispositions fran\c{c}aises se confondent parfois avec les r\`egles OHADA, et des num\'eros d'articles inexistants apparaissent avec une assurance trompeuse. L'ajout d'une \'etape de recherche documentaire (RAG) limite ces omissions sans r\'egler les difficult\'es propres aux textes codifi\'es et mal structur\'es. Un d\'ecoupage \`a taille fixe risque de s\'eparer une exception de l'article qui l'encadre. Une recherche purement dense peine sur les identifiants exacts comme les codes SH. Des extracteurs PDF standards omettent des rang\'ees de tableaux sans lever d'alerte, tandis qu'une cha\^ine lin\'eaire continue de g\'en\'erer une r\'eponse m\^eme lorsque les extraits s\'electionn\'es sont hors sujet.
+
+C'est pour traiter ces d\'efaillances cibl\'ees que l'architecture \textbf{Ask TAGO} a \'et\'e con\c{c}ue et \'evalu\'ee. Plut\^ot qu'une cha\^ine s\'equentielle, l'inf\'erence suit un graphe LangGraph \`a six n\oe uds articulant ingestion multi-formats, d\'ecoupage hi\'erarchique, recherche hybride BM25 + dense avec reranking, interrogation SQLite+FTS5 du TEC SH2022, calcul Python d\'eterministe, contr\^ole des r\`egles de primaut\'e, abstention et v\'erification des citations.
+
+La suite de l'article est structur\'ee autour de six sections. La section~\ref{sec:sota} analyse 20 articles Q1--Q3 publi\'es entre 2022 et 2026 afin de positionner les choix retenus. La section~\ref{sec:corpus} rend compte de l'audit de plus de 70 fichiers bruts et de 48 dossiers de lois de finances ramen\'es \`a 29 textes actifs, dont la correction d'une perte silencieuse de 94,8\,\% des codes du TEC SH2022. La section~\ref{sec:arch} d\'ecrit le syst\`eme impl\'ement\'e et justifie la s\'eparation entre les 28 textes r\'edactionnels (6\,928 chunks) et la base tarifaire de 6\,194 lignes. Les r\'esultats exp\'erimentaux obtenus sur le benchmark \emph{Golden Niger} ($N=100$ : $N_{\mathrm{in}}=85$, $N_{\mathrm{OOS}}=15$, 29/29 documents couverts), les tests appari\'es de McNemar et Wilcoxon ainsi que l'analyse des erreurs sont pr\'esent\'es \`a la section~\ref{sec:eval}. Enfin, la section~\ref{sec:limits} discute les limites de l'\'etude avant la conclusion expos\'ee \`a la section~\ref{sec:conclusion}.
+
+\section{\'Etat de l'art}\label{sec:sota}
+\subsection{M\'ethodologie de recherche et protocole de s\'election}
+La recherche bibliographique suit quatre axes orthogonaux : t\^ache, donn\'ees et domaine, m\'ethodes algorithmiques et application (Tableau~\ref{tab:keywords_fr}).
+
+\begin{table}[htbp]
+\caption{Structuration des mots-cl\'es sur quatre axes}
+\label{tab:keywords_fr}
+\centering
+\footnotesize
+\begin{tabular}{lp{6.2cm}}
+\hline
+\textbf{Axe} & \textbf{Mots-cl\'es et variantes en anglais} \\
+\hline
+T\^ache & \og legal question answering \fg{}, \og document retrieval \fg{}, \og regulatory compliance \fg{}, \og HS code classification \fg{}, \og hallucination mitigation \fg{}, \og faithfulness evaluation \fg{} \\
+Donn\'ees & \og statutory law \fg{}, \og civil law \fg{}, \og corporate law \fg{}, \og tax law \fg{}, \og customs tariff \fg{}, \og legislative documents \fg{}, \og multilingual legal corpus \fg{} \\
+M\'ethodes & \og retrieval-augmented generation \fg{}, \og RAG \fg{}, \og agentic RAG \fg{}, \og LangGraph \fg{}, \og document chunking \fg{}, \og semantic chunking \fg{}, \og hybrid retrieval \fg{}, \og reranking \fg{}, \og knowledge graph \fg{}, \og RAGAS \fg{} \\
+App. & \og legal assistant \fg{}, \og intelligent tax advisory \fg{}, \og legal AI system \fg{}, \og decision support \fg{} \\
+\hline
+\end{tabular}
+\end{table}
+
+La requ\^ete bool\'eenne ex\'ecut\'ee sur IEEE Xplore, ScienceDirect, SpringerLink, ACM Digital Library et Scopus/Web of Science a retenu strictement les articles de revues \`a comit\'e de lecture (2022--2026) class\'es Q1, Q2 ou Q3 (SJR). Sur 28 candidats v\'erifi\'es, 8 ont \'et\'e \'ecart\'es pour redondance ou m\'etriques incompl\`etes, aboutissant \`a 20 articles : 14 Q1, 5 Q2 et 1 Q3 (18 publi\'es en 2025--2026).
+
+\subsection{RAG juridique, fiscalit\'e, douanes et boucles agentiques}
+En droit codifi\'e, une paraphrase approximative suffit \`a modifier la port\'ee d'une disposition. Dans LQ-RAG, Wahidur et al.~\cite{wahidur2025} adaptent s\'epar\'ement l'encodeur dense par perte MNRL (+13\,\% Hit Rate, +15\,\% MRR) et le g\'en\'erateur via LoRA (+24\,\%), puis les int\`egrent dans une boucle de r\'e\'ecriture pilot\'ee par GPT-4 (+23\,\% de pertinence). Plus proche de la tradition romano-civiliste de l'OHADA, l'\'etude de Lim et Park~\cite{lim2026} fournit cinq outils juridiques MCP \`a un agent \'evalu\'e sur 300 questions du barreau cor\'een. GPT-5.1 atteint 95,33\,\% et Claude Sonnet 4.5 monte \`a 92,67\,\% ($p<0{,}001$ face \`a un RAG na\"if), alors que Gemini 2.5 Pro recule sous sa propre r\'ef\'erence : l'efficacit\'e d'un agent d\'epend donc directement de la mani\`ere dont le mod\`ele mobilise ses outils.
+
+Sur un volume documentaire nettement plus large (101\,000 textes kazakhs et russes, 77M de tokens), Mukazhanov et al.~\cite{mukazhanov2026} comparent deux encodeurs denses : Multilingual-E5-Large atteint 87,6\,\% en r\'ecup\'eration contre 76,8\,\% pour BGE-M3, portant l'exactitude finale \`a 88,5\,\% avec GPT-5.4 et 83,6\,\% avec Llama-4-Scout. Les solutions commerciales demeurent elles aussi expos\'ees aux erreurs. L'audit de Magesh et al.~\cite{magesh2025} rel\`eve entre 17 et 33\,\% d'hallucinations chez Lexis+ AI, Westlaw AI et Ask Practical Law AI, pour au mieux 65\,\% de r\'eponses \`a la fois justes et \'etay\'ees. Dans une perspective d'efficacit\'e, Italiani et al.~\cite{italiani2025} distillent des LLM vers FLAN-T5 et filtrent les passages non pertinents gr\^ace au sch\'ema SGP.
+
+Les t\^aches fiscales mettent encore davantage en lumi\`ere les limites des approches purement neuronales. Si LLaMA-UTP~\cite{tan2025} combine LLaMA-3, RAG, routage MoE et graphe de citations pour atteindre 90,5\,\% d'exactitude (93\,\% de citations valides, z\'ero r\'ef\'erence invent\'ee), Veeramani et al.~\cite{veeramani2026} montrent que sur des calculs fiscaux indiens, un RAG simple chute \`a 60\,\% --- en dessous d'un LLM seul (75\,\%). Leur couplage entre un graphe Neo4j et des r\`egles d\'eterministes (NTOL) permet de remonter \`a 80\,\% sans erreur de calcul. En mati\`ere douani\`ere, les classifieurs neuronaux de Zhou et al.~\cite{zhou2022} et de Liao et al.~\cite{liao2024} obtiennent de bons scores sur les codes SH (87,74\,\% pour EBLCS), mais restent cantonn\'es \`a une pr\'ediction d'\'etiquette sans justification de la r\`egle tarifaire. Parall\`element, Colombo et al.~\cite{colombo2025} automatisent la structuration de 74\,184 lois italiennes XML en graphe temporel de plus de 500\,000 n\oe uds.
+
+La fiabilit\'e finale tient \'egalement au d\'ecoupage des textes et \`a l'ordre de classement des extraits. Aloteibi~\cite{aloteibi2026} observe des pertes allant jusqu'\`a $-0{,}471$ sur ContractNLI lorsqu'une preuve se trouve coup\'ee entre deux segments. Le clustering Max--Min de Kiss et al.~\cite{kiss2025} att\'enue ce d\'efaut, mais sa complexit\'e en $O(k^2)$ s'alourdit rapidement sur des codes de 400 pages. Sur PDF, Topi\'c et al.~\cite{topic2026} rapportent un Recall@5 de 0,960 gr\^ace \`a la fusion hybride RRF (BM25 + dense), tandis que Hu et al.~\cite{hu2026} associent un chevauchement 200/100 et du reranking pour traiter de longs dossiers juridiques. Une observation de Chauhan et Agarwal~\cite{chauhan2026} a directement influenc\'e notre conception : sur sept corpus BEIR, la fusion lexicale-s\'emantique d\'egrade 13 \`a 48\,\% des requ\^etes, mais un cross-encodeur en corrige 71 \`a 90\,\%. Enfin, les m\'ecanismes de contr\^ole d\'evelopp\'es dans TeaRAG~\cite{zhang2026}, U-RAG~\cite{yao2026} et le critique KEEP/REWRITE de Krainovskikh et Samigulin~\cite{krainovskikh2026} (Recall@5 port\'e de 0,67 \`a 0,86), ainsi que les travaux de Gao et Chang~\cite{gao2025} (RAGAS : 91,06\,\% de fid\'elit\'e) et de Huang et al.~\cite{huang2025}, convergent sur un m\^eme constat : sans v\'erification externe orchestr\'ee, un mod\`ele peine \`a corriger ses propres erreurs.
+
+\subsection{Lacunes identifi\'ees}
+Le tableau~\ref{tab:sota_synthesis_fr} fait ressortir quatre limites qui motivent la pr\'esente contribution. D'abord, aucun des 20 articles Q1--Q3 retenus ne couvre le droit ouest-africain francophone articulant OHADA, CGI nig\'erien et douanes UEMOA/CEDEAO. De plus, les \'etudes existantes traitent s\'epar\'ement droit civil, fiscalit\'e et douanes, alors que les cas pratiques d'entreprise mobilisent ces domaines conjointement. Les corpus PDF h\'et\'erog\`enes cumulent par ailleurs fragmentation des clauses~\cite{aloteibi2026}, pertes de lignes dans les tableaux et d\'egradation li\'ee \`a la fusion RRF~\cite{chauhan2026}. Ces constats conduisent \`a retenir un graphe LangGraph associant outils d\'eterministes~\cite{veeramani2026}, contr\^ole des citations et abstention explicite~\cite{huang2025}.
+
+\begin{table*}[htbp]
+\caption{Synth\`ese comparative des 20 articles de revues Q1--Q3 retenus (2022--2026)}
+\label{tab:sota_synthesis_fr}
+\centering
+\scriptsize
+\begin{tabular}{llllll}
+\hline
+\textbf{R\'ef.} & \textbf{Revue (SJR)} & \textbf{Domaine (Lang.)} & \textbf{M\'ethode cl\'e} & \textbf{Performances} & \textbf{Limites majeures} \\
+\hline
+\cite{wahidur2025} & IEEE Access (Q1) & Droit (EN) & Embed.\ affin\'e + LoRA + boucle r\'ec. & +23\,\% pert.\ vs.\ na\"if ; +15\,\% MRR & Juge GPT-4 propri\'etaire \\
+\cite{lim2026} & IEEE Access (Q1) & Droit civil (KO) & Agentic RAG (5 outils MCP) & 95,33\,\% Acc (GPT-5.1) ; $p<0{,}001$ & Sensibilit\'e au mod\`ele \\
+\cite{magesh2025} & J.\ Emp.\ Leg.\ St.\ (Q1) & Droit US (EN) & Audit de 3 outils Legal RAG & 17--33\,\% hall. ; max 65\,\% ancr\'ee & Bo\^ites noires ; US seul \\
+\cite{italiani2025} & AI \& Law (Q1) & Legal QA (EN) & Distillation SLM + filtre SGP & \'Egale LLM ; $-$1\,200\,\% CO$_2$ & Chunks courts ($\le$4 phr.) \\
+\cite{mukazhanov2026} & Computers (Q1) & Lois (KK/RU) & RAG 101K lois (E5-Large, Llama-4) & 88,5\,\% Acc (prop.), 83,6\,\% (ouv.) & 11,5--16,4\,\% erreur r\'esid. \\
+\cite{tan2025} & IEEE Access (Q1) & Fiscalit\'e (EN) & LLaMA-3 + RAG + MoE + KG cit. & 90,5\,\% Acc ; 93\,\% cit. ; 0 hall. & Droit US ; co\^ut entra\^in. \\
+\cite{veeramani2026} & Front.\ AI (Q1) & Calcul fisc.\ (EN) & GPT-4o mini + Neo4j KG + r\`egles & 80\,\% Acc vs.\ 60\,\% RAG simple & 20 sc\'enarios ; trous KG \\
+\cite{zhou2022} & Knowl.-Based S.\ (Q1) & Douanes SH (ZH) & CNN l\'eger + Auxiliary Net & +3 F1 vs.\ BERT ; 25$\times$ moins param. & Entr\'ees multi-champs \\
+\cite{liao2024} & Appl.\ Sci.\ (Q2) & Douanes SH (ZH) & ERNIE-BiLSTM + att.\ multi-\'echelle & 87,74\,\% Acc (vs.\ 84,65\,\% BERT) & Classes SH plates ; ZH \\
+\cite{colombo2025} & Inf.\ Proc.\ Man.\ (Q1) & L\'egislation (IT) & ETL BERT + Mistral-7B $\rightarrow$ LKG & $>$500K n\oe uds, $>$1M ar\^etes & Exige XML Akoma Ntoso \\
+\cite{kiss2025} & Discov.\ Comp.\ (Q3) & QA / RAG (EN) & Chunking s\'emantique Max--Min & AMI 0,85--0,90 ; QA 0,56 vs.\ 0,53 & Co\^ut $O(k^2)$ textes longs \\
+\cite{aloteibi2026} & Information (Q2) & Contrats (EN) & Audit fragmentation + 9 rem\`edes & Chute $-0{,}471$ ; $+0{,}185$ spans & Mono-doc ; \'echec CUAD \\
+\cite{topic2026} & Information (Q2) & PDF sci.\ (EN) & 4 chunkings + Hybrid RRF + Rerank & R@5=0,960 ; Faithf.\ $\ge$0,993 & Texte EN ; baisse niche \\
+\cite{chauhan2026} & IEEE Access (Q1) & BEIR (EN) & Audit Fusion Tax + BGE-reranker & 13--48\,\% taxe ; 71--90\,\% r\'epar\'es & Routage AUC 0,59 \\
+\cite{hu2026} & Electronics (Q2) & Jurid.\ long (ZH) & Chevauch.\ 200/100 + ColBERTv2 & Faithf.\ 84,30 (+12,90 vs.\ FAISS) & M\'emoire ColBERTv2 \\
+\cite{zhang2026} & ACM TOIS (Q1) & Multi-sauts (EN) & KAG + PPR + boucle IP-DPO & +2--4\,\% EM ; $-$59--61\,\% tokens & KG hors-ligne + DPO \\
+\cite{yao2026} & Inf.\ Proc.\ Man.\ (Q1) & Multi-sauts (EN) & Scoreur d'utilit\'e + arr\^et adapt. & +8,5\,\% EM/F1 (2,42 docs/req.) & Budget max 3 docs \\
+\cite{krainovskikh2026} & IEEE Access (Q1) & Doc tech.\ (BI) & BGE-M3 + Rerank + LLM-Critic & R@5 0,67$\rightarrow$0,86 ; 36\,\% reform. & +400\,ms ; sch\'emas ignor\'es \\
+\cite{gao2025} & IEEE Access (Q1) & Cyber / R\`egles & KG-RAG 7 \'etapes + RAGAS & Faithf.\ 91,06\,\% ; Corr.\ 94,78\,\% & Domaine unique ; bruit KG \\
+\cite{huang2025} & ACM TOIS (Q1) & Transversal (EN) & Taxonomie Factualit\'e / Fid\'elit\'e & Cadre diagnostique de mitigation & Synth\`ese conceptuelle \\
+\hline
+\end{tabular}
+\end{table*}
+
+\section{Audit du corpus et jeu de donn\'ees valid\'e}\label{sec:corpus}
+\subsection{Observations issues de l'audit du d\'ep\^ot brut}
+Pr\'ealablement \`a toute indexation, sept dossiers th\'ematiques et 48 archives de Lois de finances couvrant la p\'eriode 1980--2027 (plus de 70 fichiers candidats) ont \'et\'e contr\^ol\'es manuellement et par script. Une ingestion directe de ce d\'ep\^ot aurait introduit plusieurs sources d'erreurs.
+
+Les premi\`eres anomalies concernent la gestion des versions~\cite{krainovskikh2026} : sept \'editions du CGI (2012--2026), l'ancien Code des Douanes abrog\'e (Loi 61-17) voisinant avec la Loi 2018-19, ainsi que 46 lois de finances ant\'erieures coexistaient. L'inspection binaire a \'egalement r\'ev\'el\'e des fichiers corrompus ou redondants. Ainsi, \texttt{CGI-2024.pdf} (4\,611 octets) correspond en r\'ealit\'e \`a une page d'erreur HTML d\'ebutant par \texttt{<!DOC}, tandis que des doublons stricts touchaient le Code du Travail, le Code des investissements, le couple CGI 2012/2013 et les versions PDF et DOCX du Code des Douanes 2018. Certains intitul\'es pr\^etaient en outre \`a confusion : la Loi 2018-39 n'est qu'un texte modificatif de 4\,342 caract\`eres rattach\'e \`a la Loi 2014-09. Les cahiers budg\'etaires et codes sectoriels hors p\'erim\`etre ont donc \'et\'e \'ecart\'es.
+
+Sur le plan des formats, quatre textes portaient la balise \texttt{[OCR]} : \emph{AUPSRVE-2023}, \emph{D\'ecret 2014-503}, \emph{AUCTMR-2003} et \emph{R\`eglement 09/2001 UEMOA}, dont la table \texttt{ToUnicode} d\'ecale les glyphes de $-29$ positions ASCII. Au cours de l'ingestion, le d\'etecteur automatique a identifi\'e deux fichiers suppl\'ementaires d\'epourvus de couche texte exploitable, \`a savoir l'\emph{Ordonnance 2026-45} (48\,p.) et le \emph{D\'ecret 2016-641} (63\,p.), portant \`a \textbf{6 documents} le nombre effectif d'extractions OCR en fran\c{c}ais. \`A cela s'ajoutent quatre Actes OHADA chiffr\'es en AES (\texttt{pdftotext}/\texttt{cryptography}) et quatre textes nationaux au format binaire \texttt{.doc}.
+
+L'anomalie la plus critique est toutefois apparue dans le TEC SH2022 (482 pages). Un premier passage par \texttt{pdfplumber.extract\_tables()} n'a renvoy\'e que 240 codes N.T.S.\ \`a 10 chiffres (482\,102 caract\`eres) : pr\`es de 94,8\,\% des rang\'ees \'etaient silencieusement ignor\'ees, faute de quadrillage complet autour de chaque ligne. Le remplacement de cette m\'ethode par un parseur exploitant directement les coordonn\'ees spatiales des caract\`eres a permis d'extraire \textbf{6\,381 codes uniques} (1\,193\,530 caract\`eres), sans taux non num\'erique sur les cinq tranches DD valides (\{0, 5, 10, 20, 35\}\,\%).
+
+\subsection{Corpus actif retenu (29 documents)}
+Une fois le tri, la d\'eduplication et le filtrage temporel effectu\'es (conservation des seuls CGI 2026, Ordonnance 2025-44 et Ordonnance 2026-45), le r\'epertoire \texttt{Dataset\_RAG\_Niger\_Actif} rassemble \textbf{29 textes officiels} (tableau~\ref{tab:corpus_fr}) : 14 PDF natifs ou chiffr\'es AES, 6 PDF OCR fran\c{c}ais, 4 \texttt{.doc}, 4 \texttt{.docx} et 1 PDF tabulaire dense (\texttt{TEC SH2022}).
+
+\begin{table*}[htbp]
+\caption{Structure et profil d'ingestion effectif du corpus actif de 29 documents (\texttt{Dataset\_RAG\_Niger\_Actif})}
+\label{tab:corpus_fr}
+\centering
+\scriptsize
+\begin{tabular}{lcp{6.4cm}p{3.9cm}c}
+\hline
+\textbf{Pilier de domaine} & \textbf{Fich.} & \textbf{Textes officiels retenus (Validit\'e)} & \textbf{Profil d'extraction v\'erifi\'e} & \textbf{Chunks RAG} \\
+\hline
+\texttt{01\_Droit\_Affaires\_et\_Societes} & 10 & OHADA (\emph{AUDCG, AUSCGIE, AUS, AUPCAP, AUDCIF 2017, AUPSRVE 2023}) ; Lois 2015-08 \& 2019-56 ; D\'ecret 2014-503 ; Guide cr\'eation (2010--2023). & 4 PDF AES ; 2 PDF OCR ; 2 PDF natifs ; 1 \texttt{.doc} ; 1 \texttt{.docx}. & 2\,814 \\
+\texttt{02\_Fiscalite\_Active\_2026} & 7 & CGI 2026 (398\,p.) ; LFI 2026 (Ord.\ 2025-44) \& 1\textsuperscript{re} rectif.\ (Ord.\ 2026-45) ; Charte 2026 ; Guide contentieux ; Fiscalit\'e PPP/MP (2017--2026). & 4 PDF natifs ; 1 repli OCR (\emph{Ord.\ 2026-45}, 48\,p.) ; 2 \texttt{.doc}. & 1\,985 \\
+\texttt{03\_Douanes\_et\_Commerce\_Regional} & 5 & Code des Douanes National (Loi 2018-19) ; Code UEMOA (R\`egl.\ 09/2001) ; \textbf{TEC SH2022 (482\,p.)} ; AUCTMR 2003 ; Libre circulation (2001--2022). & 2 PDF natifs ; 2 PDF OCR ; \textbf{1 PDF tabulaire $\rightarrow$ SQLite+FTS5 isol\'e (6\,194 lignes)}. & 1\,354 \\
+\texttt{04\_Investissements\_et\_Obligations} & 7 & Code des investissements (2014-09, 2014-502, 2018-39, 2019-76) ; Loi PPP 2018-40 ; March\'es publics 2016 ; Code du Travail 2012 (2012--2019). & 2 PDF natifs ; 1 repli OCR (\emph{D\'ecret 2016-641}, 63\,p.) ; 3 \texttt{.docx} ; 1 \texttt{.doc}. & 775 \\
+\hline
+\textbf{Total actif} & \textbf{29} & \textbf{28 textes r\'edactionnels (RAG) + 1 base tarifaire (Voie~A)} & \textbf{14 natifs/AES, 6 OCR, 4 .doc, 4 .docx, 1 tab.\ coord.} & \textbf{6\,928} \\
+\hline
+\end{tabular}
+\end{table*}
+
+\section{Architecture impl\'ement\'ee du syst\`eme}\label{sec:arch}
+La figure~\ref{fig:arch_fr} pr\'esente l'architecture effectivement impl\'ement\'ee. Elle s'articule autour d'une d\'ecision d\'esign\'ee sous le nom de \emph{Voie~A}, qui consiste \`a isoler le TEC SH2022 hors de l'index vectoriel juridique. L'int\'egration de milliers de lignes courtes et r\'ep\'etitives du type \og Machines et appareils\ldots\ 5\,\% \fg{} aux c\^ot\'es des articles de l'OHADA d\'egrade la pertinence s\'emantique sans offrir de garantie sur l'exactitude des taux. Leur transfert vers SQLite+FTS5 pr\'eserve la coh\'erence de Qdrant tout en \'evitant de relancer plus de deux heures d'encodage CPU.
+
+\begin{figure*}[htbp]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/fig_architecture_pipeline.pdf}
+\caption{Architecture Ask TAGO impl\'ement\'ee. \textbf{(A)} Hors-ligne, 4 branches ETL traitent 29 textes officiels : 28 textes r\'edactionnels rejoignent BM25 + Qdrant (\texttt{multilingual-e5-base}, 768d) tandis que le TEC SH2022 (6\,194 lignes N.T.S.) part dans SQLite+FTS5. \textbf{(B)} En ligne, le graphe LangGraph \`a six n\oe uds relie \texttt{TECTariffTool}, \texttt{Symbolic\_Calc}, garde-fous normatifs, reformulation, abstention et v\'erification des citations.}
+\label{fig:arch_fr}
+\end{figure*}
+
+\subsection{Normalisation, chunking hi\'erarchique et base tarifaire d\'ecoupl\'ee}
+Un routeur ETL d\'eterministe traite les 29 documents (29/29 OK dans \texttt{manifest.json}) et produit du Markdown UTF-8 normalis\'e : encodage Unicode NFC, r\'eparation des c\'esures, suppression des foliotages et correction des artefacts de casse issus de l'OCR. Les 28 textes r\'edactionnels subissent ensuite un d\'ecoupage atomique par article (\emph{Livre $\rightarrow$ Titre $\rightarrow$ Chapitre $\rightarrow$ Section $\rightarrow$ Article}), prenant en charge les num\'erotations r\'edig\'ees en toutes lettres ainsi que les pr\'efixes OCR en marge. Lorsqu'un article exc\`ede 800 tokens, un repli r\'ecursif le scinde aux fronti\`eres de paragraphes, de phrases puis de mots, en d\'eduisant l'en-t\^ete r\'ep\'et\'e du budget de taille. Ce traitement produit \textbf{6\,928 chunks} (5\,839 \texttt{article}, 951 \texttt{section}, 138 \texttt{article\_part}), d'une longueur moyenne de \textbf{192,6} tokens (maximum \textbf{799}).
+
+En parall\`ele, la base \texttt{tec\_sh2022.sqlite} (\textbf{3,53\,Mo}, construite en 0,32\,s) regroupe \textbf{6\,194 lignes} N.T.S.\ r\'eparties sur \textbf{94 chapitres} (DD : 0\,\% : 102 ; 5\,\% : 2\,358 ; 10\,\% : 1\,450 ; 20\,\% : 2\,132 ; 35\,\% : 152). Son index FTS5 h\'erite des intitul\'es parents \`a 4 chiffres, ce qui permet \`a \texttt{TECTariffTool} de r\'esoudre en environ 4\,ms des requ\^etes lexicales telles que \og pelles m\'ecaniques \fg{}.
+
+\subsection{Recherche hybride, reranking et graphe LangGraph \`a six n\oe uds}
+Les questions soumises au syst\`eme associent fr\'equemment formulations conceptuelles (\og conditions de d\'eductibilit\'e des charges \fg{}) et identifiants exacts (\og Article 214 CGI \fg{}, \og code SH 8429.52 \fg{}). La recherche associe donc un index \texttt{BM25Okapi} (avec pliage des accents) \`a une collection Qdrant construite avec \texttt{intfloat/multilingual-e5-base} (\textbf{768 dimensions}). Les 40 premiers candidats de chaque moteur sont fusionn\'es par RRF ($k=60$)~\cite{topic2026} en un ensemble de 20 passages, puis r\'eordonnanc\'es vers $K=5$ via l'API \texttt{Cohere rerank-v3.5} pendant le benchmark. L'option locale \texttt{BAAI/bge-reranker-v2-m3} demeure disponible dans le code pour un usage hors-ligne, mais n\'ecessite environ 80\,s par requ\^ete sur CPU portable.
+
+L'orchestration suit fid\`element les six n\oe uds d\'efinis dans \texttt{src/ask\_tago/graph/nodes.py} (tableau~\ref{tab:nodes_fr}) :
+
+\begin{table*}[htbp]
+\caption{Graphe d'\'etats LangGraph \`a six n\oe uds effectivement impl\'ement\'e et garanties de fiabilit\'e}
+\label{tab:nodes_fr}
+\centering
+\scriptsize
+\begin{tabular}{llp{6.5cm}p{4.3cm}}
+\hline
+\textbf{N\oe ud} & \textbf{R\^ole} & \textbf{M\'ecanisme impl\'ement\'e et routage} & \textbf{Garde-fou de fiabilit\'e} \\
+\hline
+1. \texttt{Query\_Router} & Intention et p\'erim\`etre & Score 4 jeux de mots-cl\'es, extrait codes SH et articles, d\'ecompose les requ\^etes multi-domaines (max 2 sous-requ\^etes) et signale le hors-p\'erim\`etre. & Filtrage par domaine et d\'etection pr\'ecoce des pi\`eges OOS~\cite{lim2026,tan2025}. \\
+2. \texttt{Hybrid\_Retriever} & Recherche + Outil & BM25 + Qdrant E5-base filtr\'es (Top-40 chacun) $\rightarrow$ RRF ($k$=60, Top-20) $\rightarrow$ reranker ($K$=5) + appel d\'eterministe \texttt{TECTariffTool} sur codes SH. & Rappel lexical/dense, r\'eparation de la taxe de fusion et taux exacts~\cite{topic2026,chauhan2026}. \\
+3. \texttt{Normative\_Guard} & Critique + Calcul & Injecte les r\`egles de primaut\'e (D\'ecret 2014-503 / OHADA art.\ 311 ; LFI 2026 / Ord.\ 2026-45), ex\'ecute \texttt{Symbolic\_Calc} (TVA, ISB/IMF, DD/RS/PCS/PC) et \'emet \texttt{KEEP}, \texttt{REWRITE} ou \texttt{ABSTAIN}. & Calcul arithm\'etique exact et blocage des contextes insuffisants ou OOS~\cite{veeramani2026,krainovskikh2026}. \\
+4. \texttt{Query\_Rewrite} & Boucle conditionnelle & D\'eclench\'e si preuve faible (\texttt{max\_retries}=1) : enrichit les indices SH/articles et rel\^ache le filtre de domaine avant retour au n\oe ud~2. & R\'ecup\`ere les \'ecarts inter-domaines dans un budget born\'e~\cite{zhang2026,krainovskikh2026}. \\
+5. \texttt{Grounded\_Synth.} & Synth\`ese ancr\'ee & Appelle \texttt{gemini-3.1-flash-lite} (temp.\ 0,1) avec consignes strictes imposant les balises \texttt{[SOURCE\_i]} et l'usage des calculs d\'eterministes (ou message d'abstention). & R\'eponse born\'ee aux extraits valid\'es~\cite{magesh2025,huang2025}. \\
+6. \texttt{Citation\_Check} & Post-audit & V\'erifie par regex chaque balise \texttt{[SOURCE\_i]} contre les IDs r\'ecup\'er\'es et calcule \texttt{citation\_precision}. & Pr\'evient les r\'ef\'erences invent\'ees~\cite{gao2025,huang2025}. \\
+\hline
+\end{tabular}
+\end{table*}
+
+\section{\'Evaluation exp\'erimentale}\label{sec:eval}
+\subsection{Benchmark \emph{Golden Niger} ($N=100$) et protocole}
+Afin de couvrir l'ensemble du p\'erim\`etre documentaire, un jeu de 100 questions uniques en fran\c{c}ais a \'et\'e constitu\'e de mani\`ere \`a solliciter les 29 textes actifs. Les 85 requ\^etes dans le p\'erim\`etre se r\'epartissent en cinq cat\'egories : 40 questions g\'en\'erales (\texttt{standard}), 31 visant un num\'ero d'article pr\'ecis (\texttt{exact\_article}), 5 croisant plusieurs piliers (\texttt{multi\_domain}), 5 portant sur des codes SH \`a 10 chiffres accompagn\'ees d'un calcul de droits (\texttt{tariff\_tool}) et 4 situations de conflit normatif (\texttt{conflict}, notamment OHADA/D\'ecret 2014-503 et LFI 2026/Ord.\ 2026-45). Selon le domaine principal, la r\'epartition s'\'etablit \`a 28 questions en \texttt{fiscalite\_niger}, 26 en \texttt{droit\_affaires\_societes}, 16 en \texttt{douanes\_uemoa}, 10 en \texttt{investissements\_obligations} et 5 multi-domaines.
+
+Les 15 cas hors-corpus (\emph{out-of-scope}) regroupent des demandes sans lien juridique (m\'et\'eo \`a Niamey, posologie m\'edicale), des questions relevant de droits \'etrangers (mariage en France, IRS am\'ericain, CGI marocain, Code du travail s\'en\'egalais, TVA ivoirienne, IS fran\c{c}ais 2026, GST/TVQ canadienne, RGPD, BCE/NYSE, droit maritime/OMS), ainsi que trois branches du droit nig\'erien exclues de notre corpus (garde \`a vue p\'enale, divorce et droit constitutionnel).
+
+Six configurations sont \'evalu\'ees \`a $K=5$ sans modification de l'index Qdrant : \textbf{SOTA~1} (\texttt{multilingual-e5-base} seul, adapt\'e de~\cite{mukazhanov2026}), \textbf{SOTA~2} (fen\^etres fixes 512/64 produisant \textbf{2\,426 chunks} en BM25, adapt\'e de~\cite{topic2026}), \emph{Ask TAGO BM25 hi\'er.}, \emph{Hybride RRF}, \emph{RRF + Cohere} (\texttt{rerank-v3.5}) et l'\emph{Agent complet} (\texttt{gemini-3.1-flash-lite} + \texttt{TECTariffTool} + \texttt{Symbolic\_Calc} + \texttt{ABSTAIN}). Les comparaisons appari\'ees s'appuient sur le test exact de McNemar pour Hit@1 et le test de Wilcoxon pour MRR@5, calcul\'es via \texttt{scipy.stats} ($\alpha=0{,}05$). En compl\'ement, l'ensemble des 25 tests unitaires s'ex\'ecute avec succ\`es en 1,65\,s.
+
+\subsection{R\'esultats quantitatifs et tests statistiques}
+Le tableau~\ref{tab:sota_results_fr} synth\'etise les performances globales et la figure~\ref{fig:ablation_fr} illustre l'\'evolution d'une couche \`a l'autre.
+
+\begin{table*}[htbp]
+\caption{Comparaison exp\'erimentale SOTA et \'etude d'ablation sur le benchmark \emph{Golden Niger} ($N_{\mathrm{in}}=85$, $N_{\mathrm{OOS}}=15$, $K=5$)}
+\label{tab:sota_results_fr}
+\centering
+\footnotesize
+\begin{tabular}{lccccccc}
+\hline
+\textbf{Syst\`eme / Configuration} & \textbf{Hit@1} & \textbf{Recall@5} & \textbf{MRR@5} & \textbf{nDCG@5} & \textbf{Abst.@OOS} & \textbf{Cit.\ Prec.} & \textbf{Lat.\ (ms)} \\
+\hline
+SOTA 1 : Dense E5 seul~\cite{mukazhanov2026} & 0.612 & 0.812 & 0.679 & 0.708 & -- & -- & 195 \\
+SOTA 2 : Fixed 512/64 (BM25)~\cite{topic2026} & 0.765 & 0.918 & 0.819 & 0.838 & -- & -- & 14 \\
+Ask TAGO : BM25 hi\'er. & 0.788 & 0.894 & 0.834 & 0.838 & -- & -- & 33 \\
+Ask TAGO : Hybride RRF & 0.776 & 0.871 & 0.805 & 0.807 & -- & -- & 398 \\
+Ask TAGO : RRF + Cohere (\texttt{rerank-v3.5}) & 0.847 & 0.906 & 0.875 & 0.871 & -- & -- & 3\,582$^{*}$ \\
+\textbf{Ask TAGO : Agent (\texttt{gemini-3.1-flash-lite})} & \textbf{0.918} & \textbf{0.965} & \textbf{0.939} & \textbf{0.927} & \textbf{0.933} (14/15) & \textbf{0.977} & 4\,457$^{*}$ \\
+\hline
+\end{tabular}
+\vspace{3pt}
+\parbox{0.96\textwidth}{\scriptsize $^{*}$La latence de \emph{RRF + Cohere} et de l'\emph{Agent} inclut les attentes de backoff HTTP~429 du quota Trial Cohere (10 RPM) sur les appels non cach\'es ; un appel unitaire non limit\'e avoisine $\sim$900--1\,000\,ms pour RRF+Cohere. Moyenne de relances : \texttt{avg\_retries} $= 0.0$. Tests appari\'es ($n=85$) : \textbf{Agent vs.\ SOTA~1} : McNemar exact $p = 2.56\times 10^{-6}$ ($b=3, c=29$), Wilcoxon MRR@5 $p = 1.76\times 10^{-6}$ [SIGNIF.\ $p<0.001$]. \textbf{BM25 hi\'er.\ vs.\ SOTA~2} : McNemar $p = 0.7744$ ($b=5, c=7$), Wilcoxon $p = 0.5156$ [n.s.]. \textbf{RRF+Cohere vs.\ Hybride RRF} : McNemar $p = 0.1796$ ($b=4, c=10$), Wilcoxon MRR@5 $p = 0.0165$ [SIGNIF.\ $p<0.05$].}
+\end{table*}
+
+\begin{figure*}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/fig_ablation_progression.pdf}
+\caption{Progression d'ablation sur \emph{Golden Niger} ($N_{\mathrm{in}}=85$). La fusion RRF subit une taxe transitoire face au BM25 hi\'erarchique (MRR@5 $0.834 \rightarrow 0.805$), r\'epar\'ee significativement par \texttt{Cohere rerank-v3.5} ($0.875$, Wilcoxon $p=0.0165$), avant que le routage et \texttt{TECTariffTool} ne portent l'agent complet \`a $0.918$ Hit@1 et $0.965$ Recall@5.}
+\label{fig:ablation_fr}
+\end{figure*}
+
+Trois constats principaux ressortent des r\'esultats, avec une nuance importante sur le r\^ole du d\'ecoupage. En premier lieu, l'agent complet surpasse nettement la recherche dense simple (SOTA~1) : le Hit@1 progresse de 30,6 points ($0{,}612 \rightarrow 0{,}918$, $p=2{,}56\times 10^{-6}$), tandis que le Recall@5 atteint 0,965, l'abstention hors-corpus 0,933 (14/15) et la pr\'ecision des balises de citation 0,977, sans relance sur les 85 requ\^etes valides (\texttt{avg\_retries} $= 0{,}0$). En second lieu, la d\'egradation observ\'ee apr\`es la fusion RRF rejoint le ph\'enom\`ene document\'e par Chauhan et Agarwal~\cite{chauhan2026} : le MRR@5 baisse de 0,834 \`a 0,805, avant que \texttt{Cohere rerank-v3.5} ne le porte \`a 0,875 (Wilcoxon $p=0{,}0165$). Enfin, la comparaison en BM25 pur entre le d\'ecoupage hi\'erarchique et le fen\^etrage fixe 512/64 reste nuanc\'ee : le premier devance l\'eg\`erement le second en Hit@1 (0,788 contre 0,765), mais c\`ede en Recall@5 (0,894 contre 0,918), sans diff\'erence statistiquement significative ($p=0{,}7744$ / $0{,}5156$). L'int\'er\^et du d\'ecoupage par article appara\^it donc surtout en aval, lorsqu'il fournit des unit\'es coh\'erentes au reranker et \`a la citation.
+
+\subsection{Performances par cat\'egorie et analyse des erreurs}
+La ventilation par cat\'egorie (tableau~\ref{tab:by_cat_fr} et figure~\ref{fig:by_cat_fr}) met en \'evidence le poids de chaque brique. L'isolation volontaire du TEC SH2022 (\emph{Voie~A}) explique le score de 0,000 obtenu par les cinq pipelines sans outil sur \texttt{tariff\_tool} ; d\`es que \texttt{TECTariffTool} est activ\'e dans l'agent, le Hit@1 passe \`a 1,000 (5/5) pour un temps d'acc\`es voisin de 4\,ms.
+
+\begin{table}[htbp]
+\caption{Hit@1 par cat\'egorie de requ\^ete ($N_{\mathrm{in}}=85$)}
+\label{tab:by_cat_fr}
+\centering
+\scriptsize
+\begin{tabular}{lccccc}
+\hline
+\textbf{Syst\`eme} & \textbf{Std.} & \textbf{Art.\ exact} & \textbf{Confl.} & \textbf{Multi} & \textbf{Tarif} \\
+ & ($n$=40) & ($n$=31) & ($n$=4) & ($n$=5) & ($n$=5) \\
+\hline
+SOTA 1 : Dense E5 seul & 0.575 & 0.710 & 0.500 & 1.000 & 0.000 \\
+SOTA 2 : Fixed 512/64 & 0.775 & 0.903 & 0.500 & 0.800 & 0.000 \\
+Ask TAGO : BM25 hi\'er. & 0.750 & 0.903 & 1.000 & 1.000 & 0.000 \\
+Ask TAGO : Hybride RRF & 0.825 & 0.806 & 0.750 & 1.000 & 0.000 \\
+Ask TAGO : RRF + Cohere & 0.850 & 0.935 & 1.000 & 1.000 & 0.000 \\
+\textbf{Ask TAGO : Agent} & \textbf{0.875} & \textbf{0.935} & \textbf{1.000} & \textbf{1.000} & \textbf{1.000} \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{figure*}[htbp]
+\centering
+\includegraphics[width=0.96\textwidth]{figures/fig_hit1_by_category.pdf}
+\caption{D\'ecomposition du Hit@1 par cat\'egorie ($N_{\mathrm{in}}=85$). Le routage de domaine et le reranking Cohere optimisent les requ\^etes standards, d'articles exacts et de conflits normatifs, tandis que l'outil SQLite+FTS5 (\emph{Voie~A}) fait passer les requ\^etes tarifaires SH2022 de 0,000 \`a 1,000.}
+\label{fig:by_cat_fr}
+\end{figure*}
+
+L'examen des traces en cache permet de rattacher chaque erreur r\'esiduelle \`a une cause identifiable.
+
+Le seul cas hors-corpus ayant franchi le garde-fou est \texttt{Q87\_OOS\_TVA\_COTE\_IVOIRE}. Le n\oe ud~1 l'avait correctement class\'e comme ext\'erieur au p\'erim\`etre, mais la proximit\'e r\'edactionnelle entre les CGI de la zone UEMOA a conduit Cohere \`a attribuer un score de 0,753 au CGI 2026 nig\'erien, franchissant ainsi le seuil de d\'erogation du n\oe ud~3 ($\ge 0{,}70$). \`A titre de comparaison, \texttt{Q86\_OOS\_TRAVAIL\_SENEGAL} (0,640) a bien conduit \`a une abstention. Un score s\'emantique ne devrait donc pas annuler un signal explicite de juridiction \'etrang\`ere.
+
+Parmi les 85 questions dans le p\'erim\`etre, seules trois sont absentes du Top-5. Sur \texttt{Q09\_CGI\_ISB} (scores 0,824--0,863) et \texttt{Q73\_DOUANES\_2018\_AUDIT} (0,784--0,851), le bon texte officiel est bien retrouv\'e (CGI 2026 et Loi 2018-19), mais d'autres articles devancent celui qui porte le mot-cl\'e recherch\'e. Dans le cas de \texttt{Q97\_CALC\_TVA\_HT} (\og Calculer le montant de la TVA\ldots\ 5\,000\,000 FCFA HT \fg{}), la mention du montant oriente le classement vers des articles relatifs aux droits de timbre (art.\ 562, 564) au d\'etriment de la r\`egle sur le taux de TVA ; le retrait pr\'ealable des sommes chiffr\'ees avant la recherche de taux permettrait de tester une correction directe de ce biais. Les quatre autres \'echecs en Hit@1 (\texttt{Q02\_SA\_CAPITAL}, \texttt{Q13\_CONTENTIEUX\_FISCAL}, \texttt{Q22\_LFI2026\_ART394\_CASH} et \texttt{Q60\_CGI\_TAXE\_PROFESSIONNELLE}) restent quant \`a eux dans le Top-3 transmis au n\oe ud~5.
+
+\section{Limites et perspectives}\label{sec:limits}
+Plusieurs limites restreignent encore la port\'ee de ces observations. Les m\'etriques utilis\'ees demeurent enti\`erement automatiques (d\'etection de mots-cl\'es et de documents attendus, contr\^ole des balises \texttt{[SOURCE\_i]}) ; elles ne remplacent ni une \'evaluation RAGAS compl\`ete ni une relecture en aveugle par des juristes ou fiscalistes nig\'eriens. De m\^eme, l'absence de GPU local a impos\'e le recours aux API \texttt{Cohere rerank-v3.5} et \texttt{gemini-3.1-flash-lite} lors du benchmark (\texttt{bge-reranker-v2-m3} demandant environ 80\,s par requ\^ete sur CPU), et les latences relev\'ees int\`egrent les attentes li\'ees au quota Trial de 10 RPM. Des essais sur GPU avec des mod\`eles ouverts quantifi\'es (tels que Qwen2.5-7B/14B) seront n\'ecessaires pour documenter le compromis entre souverainet\'e des donn\'ees et temps de r\'eponse.
+
+Sur le plan technique, deux ajustements d\'ecoulent directement de l'analyse d'erreurs : supprimer la d\'erogation $\ge 0{,}70$ face \`a une juridiction \'etrang\`ere explicite, et masquer les montants num\'eriques dans les requ\^etes de calcul avant de rechercher le taux applicable. Enfin, les sous-ensembles \texttt{conflict} ($n=4$), \texttt{multi\_domain} ($n=5$) et \texttt{tariff\_tool} ($n=5$) restent de taille modeste. L'extension vers un jeu stratifi\'e de 200 questions, l'int\'egration suivie des lois de finances 2027+ et l'association de descriptions de marchandises en texte libre aux codes SH2022~\cite{liao2024} constituent les prolongements naturels de ce travail.
+
+\section{Conclusion}\label{sec:conclusion}
+L'architecture \textbf{Ask TAGO} r\'epond aux contraintes pratiques de l'assistance en droit des affaires, fiscalit\'e et douanes au Niger. L'audit de plus de 70 fichiers bruts a permis de retenir 29 textes officiels actifs et de r\'ecup\'erer par coordonn\'ees spatiales 6\,194 lignes tarifaires du TEC SH2022. Au sein d'un graphe LangGraph \`a six n\oe uds, le syst\`eme associe un index hybride de 6\,928 chunks juridiques (BM25 + \texttt{multilingual-e5-base}, reranking \texttt{Cohere rerank-v3.5}), une base SQLite+FTS5 d\'ecoupl\'ee pour les droits de douane, des calculs Python d\'eterministes, des r\`egles de primaut\'e et un contr\^ole des balises de citation. Sur les 100 questions de \emph{Golden Niger} ($N_{\mathrm{in}}=85$, $N_{\mathrm{OOS}}=15$), l'agent atteint 0,918 en Hit@1, 0,965 en Recall@5, 0,939 en MRR@5, 0,927 en nDCG@5, 14/15 abstentions hors-corpus (0,933) et 0,977 de pr\'ecision de citation. Il d\'epasse significativement la recherche dense simple ($p=2{,}56\times 10^{-6}$) et r\'epare statistiquement la baisse li\'ee \`a la fusion RRF ($p=0{,}0165$), tout en laissant appara\^itre que le chunking hi\'erarchique seul ne se distingue pas du fen\^etrage fixe en BM25 pur ($p=0{,}7744$). Les travaux futurs porteront sur le verrouillage strict de l'abstention inter-juridictions, le pr\'etraitement des requ\^etes chiffr\'ees, la validation par des praticiens et le d\'eploiement sur GPU souverain.
+
+\begin{thebibliography}{20}
+\bibitem{wahidur2025} R.~S.~M. Wahidur, S.~Kim, H.~Choi, D.~S. Bhatti, and H.-N. Lee, ``Legal query RAG,'' \emph{IEEE Access}, vol.~13, pp.~36978--36994, 2025, doi: 10.1109/ACCESS.2025.3542125.
+\bibitem{lim2026} E.~Y. Lim and J.~Park, ``Agentic RAG for legal question answering in civil law: Evidence from the Korean bar examination,'' \emph{IEEE Access}, vol.~14, pp.~124441--124458, 2026, doi: 10.1109/ACCESS.2026.3722717.
+\bibitem{mukazhanov2026} N.~Mukazhanov, Z.~Alibiyeva, A.~Akhmediyarova, B.~Ashirbekov, N.~Yerbolat, M.~Kanat, \emph{et al.}, ``Building a multilingual AI legal assistant using retrieval-augmented generation: A case study on the legal system of Kazakhstan,'' \emph{Computers}, vol.~15, no.~9, p.~556, 2026, doi: 10.3390/computers15090556.
+\bibitem{magesh2025} V.~Magesh, F.~Surani, M.~Dahl, M.~Suzgun, C.~D. Manning, and D.~E. Ho, ``Hallucination-free? Assessing the reliability of leading AI legal research tools,'' \emph{J.\ Empirical Legal Stud.}, vol.~22, no.~2, pp.~216--242, 2025, doi: 10.1111/jels.12413.
+\bibitem{italiani2025} P.~Italiani, G.~Moro, and L.~Ragazzi, ``Enhancing legal question answering with data generation and knowledge distillation from large language models,'' \emph{Artif.\ Intell.\ Law}, pp.~1--26, 2025, doi: 10.1007/s10506-025-09463-9.
+\bibitem{tan2025} Y.~Tan, B.~Wu, J.~Cao, and B.~Jiang, ``LLaMA-UTP: Knowledge-guided expert mixture for analyzing uncertain tax positions,'' \emph{IEEE Access}, vol.~13, pp.~90637--90650, 2025, doi: 10.1109/ACCESS.2025.3571502.
+\bibitem{veeramani2026} K.~Veeramani, N.~Allen Joseph, and M.~Pavithran, ``Neuro-symbolic reasoning engine for tax optimisation,'' \emph{Front.\ Artif.\ Intell.}, vol.~9, p.~1802755, 2026, doi: 10.3389/frai.2026.1802755.
+\bibitem{zhou2022} C.~Zhou, C.~Che, X.~S. Zhang, Q.~Zhang, and D.~Zhou, ``Harmonized system code prediction of import and export commodities based on hybrid convolutional neural network with auxiliary network,'' \emph{Knowl.-Based Syst.}, vol.~256, p.~109836, 2022, doi: 10.1016/j.knosys.2022.109836.
+\bibitem{liao2024} M.~Liao, L.~Huang, J.~Zhang, L.~Song, and B.~Li, ``Enhanced HS code classification for import and export goods via multiscale attention and ERNIE-BiLSTM,'' \emph{Appl.\ Sci.}, vol.~14, no.~22, p.~10267, 2024, doi: 10.3390/app142210267.
+\bibitem{colombo2025} A.~Colombo, A.~Bernasconi, and S.~Ceri, ``An LLM-assisted ETL pipeline to build a high-quality knowledge graph of the Italian legislation,'' \emph{Inf.\ Process.\ Manag.}, vol.~62, no.~4, p.~104082, 2025, doi: 10.1016/j.ipm.2025.104082.
+\bibitem{aloteibi2026} S.~Aloteibi, ``Evidence fragmentation is a distinct failure mode in chunked retrieval: A controlled study across three corpora and seven encoders,'' \emph{Information}, vol.~17, no.~11, p.~1129, 2026, doi: 10.3390/info17111129.
+\bibitem{kiss2025} C.~Kiss, M.~Nagy, and P.~Szil\'agyi, ``Max--Min semantic chunking of documents for RAG application,'' \emph{Discover Comput.}, vol.~28, no.~1, p.~117, 2025, doi: 10.1007/s10791-025-09638-7.
+\bibitem{topic2026} K.~Topi\'c, M.~Bagi\'c Babac, and V.~Mornar, ``Evaluating LLM-based retrieval-augmented generation for soil science question answering,'' \emph{Information}, vol.~17, no.~9, p.~859, 2026, doi: 10.3390/info17090859.
+\bibitem{hu2026} C.~Hu, Y.~Huang, J.~Kuang, B.~Dai, Y.~Peng, Y.~Xiao, and Y.~Su, ``Mitigating hallucinations in discipline inspection QA: A two-stage RAG framework with late interaction and reranking,'' \emph{Electronics}, vol.~15, no.~3, p.~541, 2026, doi: 10.3390/electronics15030541.
+\bibitem{chauhan2026} A.~Chauhan and A.~Agarwal, ``The fusion tax: A diagnostic analysis of when hybrid retrieval hurts,'' \emph{IEEE Access}, vol.~14, pp.~159620--159637, 2026, doi: 10.1109/ACCESS.2026.3743502.
+\bibitem{zhang2026} C.~Zhang, Y.~Wang, D.~Xu, H.~Zhang, Y.~Lyu, Y.~Chen, \emph{et al.}, ``TeaRAG: A token-efficient agentic retrieval-augmented generation framework,'' \emph{ACM Trans.\ Inf.\ Syst.}, vol.~44, no.~6, p.~126, 2026, doi: 10.1145/3818621.
+\bibitem{yao2026} G.~Yao, Y.~Tang, H.~Wu, J.~Cao, Y.~Sui, D.~Song, and S.~Ji, ``U-RAG: Utility-aware retrieval-augmented generation via marginal gain modeling,'' \emph{Inf.\ Process.\ Manag.}, vol.~64, no.~2 Part B, p.~105186, 2026, doi: 10.1016/j.ipm.2026.105186.
+\bibitem{krainovskikh2026} V.~Krainovskikh and T.~Samigulin, ``Domain-adapted retrieval-augmented generation for technical documentation: Enhancing reliability and faithfulness in technical QA,'' \emph{IEEE Access}, vol.~14, pp.~36016--36024, 2026, doi: 10.1109/ACCESS.2026.3668910.
+\bibitem{gao2025} X.~Gao and X.~Chang, ``A retrieval-augmented generation framework based on a knowledge graph of cybersecurity vulnerabilities in power networks,'' \emph{IEEE Access}, vol.~13, pp.~186693--186710, 2025, doi: 10.1109/ACCESS.2025.3627277.
+\bibitem{huang2025} L.~Huang, W.~Yu, W.~Ma, W.~Zhong, Z.~Feng, H.~Wang, \emph{et al.}, ``A survey on hallucination in large language models: Principles, taxonomy, challenges, and open questions,'' \emph{ACM Trans.\ Inf.\ Syst.}, vol.~43, no.~2, pp.~1--55, 2025, doi: 10.1145/3703155.
+\end{thebibliography}
+
+\end{document}

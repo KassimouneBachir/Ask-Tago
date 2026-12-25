@@ -1,0 +1,111 @@
+\documentclass[border=6pt]{standalone}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+% Colorblind-safe sequential/categorical IEEE palette
+\definecolor{s1Col}{HTML}{9AA5B1}
+\definecolor{s2Col}{HTML}{6B8CAE}
+\definecolor{s3Col}{HTML}{3B82A6}
+\definecolor{s4Col}{HTML}{D9822B}
+\definecolor{s5Col}{HTML}{1F8A70}
+\definecolor{s6Col}{HTML}{1B365D}
+
+\begin{document}
+\begin{tikzpicture}
+\begin{axis}[
+    ybar=1.8pt,
+    bar width=7.0pt,
+    width=15.6cm,
+    height=6.7cm,
+    ymin=0.0, ymax=1.14,
+    enlarge x limits=0.13,
+    symbolic x coords={standard,exact,conflict,multi,tariff},
+    xtick=data,
+    xticklabels={
+        {\shortstack{Standard\\($n=40$)}},
+        {\shortstack{Exact Article\\($n=31$)}},
+        {\shortstack{Norm. Conflict\\($n=4$)}},
+        {\shortstack{Multi-Domain\\($n=5$)}},
+        {\shortstack{Tariff SH2022\\($n=5$)}}
+    },
+    xticklabel style={font=\scriptsize\sffamily, align=center},
+    ytick={0.0,0.2,0.4,0.6,0.8,1.0},
+    yticklabel style={font=\scriptsize\sffamily, /pgf/number format/fixed, /pgf/number format/precision=1},
+    ylabel={Hit@1 by Category ($N_{\mathrm{in}}=85$)},
+    ylabel style={font=\footnotesize\sffamily\bfseries},
+    ymajorgrids=true,
+    grid style={dashed, gray!30},
+    axis line style={gray!70},
+    tick style={gray!70},
+    legend style={
+        at={(0.5,1.04)},
+        anchor=south,
+        legend columns=3,
+        draw=none,
+        fill=none,
+        font=\scriptsize\sffamily,
+        column sep=10pt,
+        /tikz/every even column/.append style={column sep=10pt}
+    },
+    legend image code/.code={
+        \draw[#1, draw=none] (0cm,-0.08cm) rectangle (0.28cm,0.12cm);
+    },
+    clip=false,
+]
+
+\addplot[fill=s1Col, draw=none] coordinates {
+    (standard,0.575) (exact,0.710) (conflict,0.500) (multi,1.000) (tariff,0.000)
+};
+\addlegendentry{SOTA 1: Dense E5 seul}
+
+\addplot[fill=s2Col, draw=none] coordinates {
+    (standard,0.775) (exact,0.903) (conflict,0.500) (multi,0.800) (tariff,0.000)
+};
+\addlegendentry{SOTA 2: Fixed 512/64 (BM25)}
+
+\addplot[fill=s3Col, draw=none] coordinates {
+    (standard,0.750) (exact,0.903) (conflict,1.000) (multi,1.000) (tariff,0.000)
+};
+\addlegendentry{Ask TAGO: BM25 hi\'er.}
+
+\addplot[fill=s4Col, draw=none] coordinates {
+    (standard,0.825) (exact,0.806) (conflict,0.750) (multi,1.000) (tariff,0.000)
+};
+\addlegendentry{Ask TAGO: Hybride RRF}
+
+\addplot[fill=s5Col, draw=none] coordinates {
+    (standard,0.850) (exact,0.935) (conflict,1.000) (multi,1.000) (tariff,0.000)
+};
+\addlegendentry{Ask TAGO: RRF + Cohere}
+
+\addplot[fill=s6Col, draw=none] coordinates {
+    (standard,0.875) (exact,0.935) (conflict,1.000) (multi,1.000) (tariff,1.000)
+};
+\addlegendentry{Ask TAGO: Agent (Full)}
+
+% Subtle top value markers for Agent (Full)
+\node[font=\tiny\sffamily\bfseries, text=s6Col, anchor=south] at (axis cs:standard,0.882) {\hspace{42pt}0.88};
+\node[font=\tiny\sffamily\bfseries, text=s6Col, anchor=south] at (axis cs:exact,0.942) {\hspace{42pt}0.94};
+\node[font=\tiny\sffamily\bfseries, text=s6Col, anchor=south] at (axis cs:conflict,1.007) {\hspace{42pt}1.00};
+\node[font=\tiny\sffamily\bfseries, text=s6Col, anchor=south] at (axis cs:multi,1.007) {\hspace{42pt}1.00};
+\node[font=\tiny\sffamily\bfseries, text=s6Col, anchor=south] at (axis cs:tariff,1.007) {\hspace{42pt}1.00};
+
+% Callout explaining SQLite tool decoupling on Tariff SH2022
+\node[
+    font=\tiny\sffamily\bfseries,
+    text=s6Col,
+    fill=s5Col!10,
+    draw=s5Col!60,
+    rounded corners=2pt,
+    inner sep=2.2pt,
+    align=center
+] at (axis cs:tariff,0.47) {Non-tool pipelines:\\0.000 (isolated)\\[1pt]SQLite+FTS5 tool:\\1.000 ($\sim$4\,ms)};
+
+\end{axis}
+\end{tikzpicture}
+\end{document}

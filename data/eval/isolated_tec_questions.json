@@ -1,0 +1,9 @@
+[
+  {
+    "id": "Q14_TEC_8429",
+    "question": "Quels sont les droits de douane (DD, RS, PCS) applicables à la position SH 8429.52.00.00 (pelles mécaniques) dans le TEC SH2022 ?",
+    "domain": "douanes_uemoa",
+    "expected_doc_substrings": ["tec", "tarif"],
+    "expected_keywords": ["8429.52.00.00"]
+  }
+]

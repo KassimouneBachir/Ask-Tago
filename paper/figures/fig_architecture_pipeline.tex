@@ -1,0 +1,175 @@
+\documentclass[border=6pt]{standalone}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,shapes.geometric}
+
+\definecolor{navy}{HTML}{1B365D}
+\definecolor{steel}{HTML}{3B82A6}
+\definecolor{teal}{HTML}{1F8A70}
+\definecolor{amber}{HTML}{D9822B}
+\definecolor{rust}{HTML}{C0392B}
+\definecolor{slate}{HTML}{F1F5F9}
+\definecolor{softTeal}{HTML}{EBF6F2}
+\definecolor{softAmber}{HTML}{FEF5EA}
+\definecolor{softRust}{HTML}{FDEEEC}
+
+\begin{document}
+\begin{tikzpicture}[
+    font=\sffamily\scriptsize,
+    >=Latex,
+    box/.style={
+        draw=navy!80, rounded corners=3pt, fill=white, line width=0.7pt,
+        minimum height=1.05cm, align=center, inner sep=4pt
+    },
+    nodebox/.style={
+        draw=navy, rounded corners=3pt, fill=white, line width=0.8pt,
+        minimum width=2.45cm, minimum height=1.18cm, align=center, inner sep=3.5pt
+    },
+    tool/.style={
+        draw=teal!90!black, rounded corners=3pt, fill=softTeal, line width=0.8pt,
+        minimum width=2.35cm, minimum height=0.88cm, align=center, inner sep=3pt
+    },
+    warn/.style={
+        draw=rust, rounded corners=3pt, fill=softRust, line width=0.8pt,
+        minimum width=2.05cm, minimum height=0.72cm, align=center, inner sep=3pt
+    },
+    rewrite/.style={
+        draw=amber!90!black, rounded corners=3pt, fill=softAmber, line width=0.8pt,
+        minimum width=2.25cm, minimum height=0.72cm, align=center, inner sep=3pt
+    },
+    arrow/.style={->, line width=0.9pt, color=navy!90},
+    darrow/.style={->, dashed, line width=0.9pt, color=teal!85!black},
+]
+
+% ================= OFFLINE TIER =================
+\node[box, minimum width=2.2cm, fill=slate] (raw) at (0, 3.35) {
+    \textbf{29 Official Texts}\\
+    \tiny OHADA $\cdot$ CGI/LFI 2026\\[-1pt]
+    \tiny Customs $\cdot$ Inv./Labor
+};
+
+\node[box, minimum width=3.1cm] (etl) at (3.55, 3.35) {
+    \textbf{4-Branch ETL Router}\\
+    \tiny Native/AES (14) $\cdot$ OCR \textit{fra} (6)\\[-1pt]
+    \tiny .doc/.docx (8) $\cdot$ Coord. TEC (1)
+};
+
+\node[box, minimum width=2.9cm] (chunk) at (7.55, 3.92) {
+    \textbf{Hierarchy-Aware Chunking}\\
+    \tiny 28 active texts $\rightarrow$ 6\,928 chunks\\[-1pt]
+    \tiny avg 192.6 tok, max 799 tok
+};
+
+\node[tool, minimum width=2.9cm, minimum height=0.78cm] (sqlite) at (7.55, 2.70) {
+    \textbf{TEC SH2022 SQLite+FTS5}\\
+    \tiny 6\,194 N.T.S. rows (isolated, 3.53\,MB)
+};
+
+\node[box, minimum width=3.05cm, fill=softTeal!40] (index) at (11.65, 3.92) {
+    \textbf{Dual Hybrid Index}\\
+    \tiny BM25 (lexical) + Qdrant\\[-1pt]
+    \tiny \texttt{multilingual-e5-base} (768d)
+};
+
+\node[tool, minimum width=3.05cm, minimum height=0.78cm] (tectool) at (11.65, 2.70) {
+    \textbf{\texttt{TECTariffTool} (Voie A)}\\
+    \tiny Exact HS + FTS5 ($\sim$4\,ms)
+};
+
+\draw[arrow] (raw) -- (etl);
+\draw[arrow] (etl.east) -- ++(0.35,0) |- (chunk.west);
+\draw[darrow] (etl.east) -- ++(0.35,0) |- (sqlite.west);
+\draw[arrow] (chunk) -- (index);
+\draw[darrow] (sqlite) -- (tectool);
+
+\begin{pgfonlayer}{background}
+    \node[
+        draw=steel!55, dashed, rounded corners=5pt, fill=slate!45,
+        fit=(raw)(etl)(chunk)(sqlite)(index)(tectool),
+        inner sep=10pt,
+        label={[font=\scriptsize\sffamily\bfseries, text=navy]above left:\textbf{A. Offline Ingestion, Curation \& Decoupled Indexing Layer}}
+    ] (offline) {};
+\end{pgfonlayer}
+
+% ================= ONLINE LANGGRAPH TIER =================
+\node[nodebox] (n1) at (0.35, 0.35) {
+    \textbf{1. Query\_Router}\\
+    \tiny Domains (1--2) $\cdot$ HS/Art.\\[-1pt]
+    \tiny Foreign/OOS flag
+};
+
+\node[nodebox, minimum width=2.75cm] (n2) at (3.70, 0.35) {
+    \textbf{2. Hybrid\_Retriever}\\
+    \tiny BM25 + Dense Top-40\\[-1pt]
+    \tiny RRF ($k$=60) $\rightarrow$ Top-20\\[-1pt]
+    \tiny \textbf{Cohere \texttt{rerank-v3.5}} $\rightarrow$ K=5
+};
+
+\node[nodebox, minimum width=2.75cm] (n3) at (7.20, 0.35) {
+    \textbf{3. Normative\_Guard}\\
+    \tiny OHADA/LFI 2026 rules\\[-1pt]
+    \tiny KEEP / REWRITE / ABSTAIN\\[-1pt]
+    \tiny + \textbf{\texttt{Symbolic\_Calc}}
+};
+
+\node[nodebox, minimum width=2.55cm] (n5) at (10.60, 0.35) {
+    \textbf{5. Grounded\_Synth.}\\
+    \tiny \texttt{gemini-3.1-flash-lite}\\[-1pt]
+    \tiny Inline \texttt{[SOURCE\_i]}\\[-1pt]
+    \tiny French legal style
+};
+
+\node[nodebox, minimum width=2.40cm] (n6) at (13.75, 0.35) {
+    \textbf{6. Citation\_Check}\\
+    \tiny Verify tags vs. IDs\\[-1pt]
+    \tiny Cit. Prec.: \textbf{0.98}\\[-1pt]
+    \tiny Emit grounded ans.
+};
+
+% Conditional branches from Node 3
+\node[rewrite] (n4) at (5.35, -1.32) {
+    \textbf{4. Query\_Rewrite} \tiny (max 1)\\[-1pt]
+    \tiny Expand HS/Art., drop filter
+};
+
+\node[warn] (abst) at (9.05, -1.32) {
+    \textbf{Controlled ABSTAIN}\\[-1pt]
+    \tiny 14/15 OOS rejected (\textbf{93.3\%})
+};
+
+\draw[arrow] (n1) -- (n2);
+\draw[arrow] (n2) -- (n3);
+\draw[arrow] (n3) -- node[above, font=\tiny\sffamily\bfseries, text=teal!90!black]{KEEP} (n5);
+\draw[arrow] (n5) -- (n6);
+
+% Rewrite loop (clean orthogonal route above n4.north, zero box piercing)
+\draw[->, line width=0.9pt, color=amber!90!black]
+    ([xshift=-0.55cm]n3.south) -- ++(0,-0.32) -| node[pos=0.25, above, font=\tiny\sffamily\bfseries, text=amber!90!black]{REWRITE} (n4.north);
+\draw[->, line width=0.9pt, color=amber!90!black]
+    (n4.west) -| (n2.south);
+
+% Abstain exit (clean orthogonal route above abst.north, zero box piercing)
+\draw[->, line width=0.9pt, color=rust]
+    ([xshift=0.55cm]n3.south) -- ++(0,-0.32) -| node[pos=0.25, above, font=\tiny\sffamily\bfseries, text=rust]{ABSTAIN} (abst.north);
+
+% Cross-tier connections (zero crossings: clean parallel channels in [1.29, 1.96])
+\draw[->, densely dotted, line width=0.95pt, color=steel!95!black]
+    (index.east) -- ++(0.60,0) |- (13.78, 1.86) -| ([xshift=-0.45cm]n2.north);
+\draw[darrow]
+    (tectool.south) -- ++(0,-0.80) -| ([xshift=0.45cm]n2.north);
+
+\begin{pgfonlayer}{background}
+    \node[
+        draw=navy!45, dashed, rounded corners=5pt, fill=white,
+        fit=(n1)(n2)(n3)(n4)(n5)(n6)(abst),
+        inner sep=10pt,
+        label={[font=\scriptsize\sffamily\bfseries, text=navy]below left:\textbf{B. Online Six-Node Stateful LangGraph Orchestration Loop}}
+    ] (online) {};
+\end{pgfonlayer}
+
+\end{tikzpicture}
+\end{document}
